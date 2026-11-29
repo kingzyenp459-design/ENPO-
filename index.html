@@ -1,54 +1,209 @@
-create table public.songs (
-  id uuid primary key default gen_random_uuid(),
-  artist_id uuid not null references public.profiles(id) on delete cascade,
-  title text not null,
-  audio_url text not null,
-  cover_url text,
-  play_count bigint not null default 0,
-  created_at timestamptz default now()
-);
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ENPO</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0f1b17;--panel:#172823;--line:#264038;--text:#eef5f1;--muted:#8fa89f;--accent:#f2b84b;--bad:#ff7a7a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;padding-bottom:70px}
+h1,h2{font-family:Georgia,serif;font-weight:700}
+.wrap{max-width:520px;margin:0 auto;padding:20px 16px}
+.logo{font-size:34px;letter-spacing:2px}
+.tag{color:var(--muted);margin:4px 0 22px}
+input,button,select{font:inherit}
+input{width:100%;padding:13px;margin-bottom:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+button{padding:13px 16px;border:0;border-radius:10px;background:var(--accent);color:#1b1405;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button.full{width:100%}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msg{margin:10px 0;font-size:14px;color:var(--muted)}
+.msg.err{color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 12px;text-align:left;color:var(--text);font-weight:600}
+.tile small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+.tile.live{border-color:var(--accent)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.song-title{font-weight:700}
+.song-meta{color:var(--muted);font-size:13px}
+audio{width:100%;margin-top:10px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0b1511;border-top:1px solid var(--line)}
+nav button{flex:1;border-radius:0;background:transparent;color:var(--muted);padding:16px 4px}
+nav button.on{color:var(--accent)}
+.hidden{display:none}
+.top{display:flex;justify-content:space-between;align-items:center}
+</style>
+</head>
+<body>
 
-create table public.plays (
-  id uuid primary key default gen_random_uuid(),
-  song_id uuid not null references public.songs(id) on delete cascade,
-  listener_id uuid not null references auth.users(id) on delete cascade,
-  created_at timestamptz default now()
-);
+<script>
+const SUPABASE_URL = "https://ezwlysqtxcfhlbkgpwdt.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_uE5u40xYWVMDa7Km8WlVcA_kLAEYAxO";
+const SONGS_TABLE = "songs";
+const SONGS_BUCKET = "songs";
+</script>
 
-alter table public.songs enable row level security;
-alter table public.plays enable row level security;
+<div class="wrap" id="auth">
+  <h1 class="logo">ENPO</h1>
+  <p class="tag">One World. One Platform.</p>
+  <input id="name" placeholder="Your name (sign up only)" autocomplete="name">
+  <input id="email" type="email" placeholder="Email" autocomplete="email">
+  <input id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+  <button class="full" onclick="logIn()">Log in</button>
+  <button class="full ghost" style="margin-top:10px" onclick="signUp()">Create account</button>
+  <p class="msg" id="authMsg"></p>
+</div>
 
-grant select on public.songs to anon, authenticated;
-grant insert, delete on public.songs to authenticated;
+<div id="app" class="hidden">
+  <div class="wrap" id="tab-home">
+    <div class="top"><h2>ENPO</h2><button class="ghost" onclick="logOut()">Log out</button></div>
+    <p class="tag" id="hello"></p>
+    <div class="grid">
+      <button class="tile">Social<small>Coming soon</small></button>
+      <button class="tile">Chat<small>Coming soon</small></button>
+      <button class="tile">Marketplace<small>Coming soon</small></button>
+      <button class="tile">Money<small>Coming soon</small></button>
+      <button class="tile">Opportunities<small>Coming soon</small></button>
+      <button class="tile">Community<small>Coming soon</small></button>
+      <button class="tile">AI Assistant<small>Coming soon</small></button>
+      <button class="tile live" onclick="show('music')">Music<small>Stream and upload</small></button>
+    </div>
+  </div>
 
-create policy "Songs are public" on public.songs for select using (true);
-create policy "Artists add own songs" on public.songs for insert to authenticated with check (auth.uid() = artist_id);
-create policy "Artists delete own songs" on public.songs for delete to authenticated using (auth.uid() = artist_id);
+  <div class="wrap hidden" id="tab-music">
+    <h2>Music</h2>
+    <p class="tag">Artists upload. Listeners stream. Plays are counted.</p>
+    <div class="card">
+      <input id="songTitle" placeholder="Song title">
+      <input id="songFile" type="file" accept="audio/*">
+      <button class="full" onclick="uploadSong()">Upload song</button>
+      <p class="msg" id="upMsg"></p>
+    </div>
+    <div id="songs"></div>
+  </div>
 
-create function public.record_play(p_song_id uuid)
-returns void
-language plpgsql
-security definer set search_path = ''
-as $$
-declare v_artist uuid;
-begin
-  if auth.uid() is null then return; end if;
-  select artist_id into v_artist from public.songs where id = p_song_id;
-  if v_artist is null or v_artist = auth.uid() then return; end if;
-  if exists (select 1 from public.plays where song_id = p_song_id and listener_id = auth.uid() and created_at > now() - interval '30 minutes') then return; end if;
-  insert into public.plays (song_id, listener_id) values (p_song_id, auth.uid());
-  update public.songs set play_count = play_count + 1 where id = p_song_id;
-end;
-$$;
+  <div class="wrap hidden" id="tab-profile">
+    <h2>Profile</h2>
+    <div class="card">
+      <div class="song-title" id="pName"></div>
+      <div class="song-meta" id="pEmail"></div>
+    </div>
+  </div>
 
-revoke execute on function public.record_play(uuid) from public, anon;
-grant execute on function public.record_play(uuid) to authenticated;
+  <nav>
+    <button id="n-home" class="on" onclick="show('home')">Home</button>
+    <button id="n-music" onclick="show('music')">Music</button>
+    <button id="n-profile" onclick="show('profile')">Profile</button>
+  </nav>
+</div>
 
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('music', 'music', true, 31457280, array['audio/mpeg','audio/mp3','audio/mp4','audio/x-m4a','audio/m4a','audio/aac','audio/wav','audio/x-wav','audio/ogg','audio/webm','audio/flac','image/jpeg','image/png','image/webp'])
-on conflict (id) do nothing;
+<script>
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let user = null;
+const $ = id => document.getElementById(id);
 
-create policy "Artists upload to own folder" on storage.objects for insert to authenticated
-  with check (bucket_id = 'music' and (storage.foldername(name))[1] = auth.uid()::text);
-create policy "Artists delete own files" on storage.objects for delete to authenticated
-  using (bucket_id = 'music' and (storage.foldername(name))[1] = auth.uid()::text);
+function authMsg(t, err){ const m=$("authMsg"); m.textContent=t; m.className="msg"+(err?" err":""); }
+
+async function signUp(){
+  authMsg("Creating account...");
+  const { data, error } = await sb.auth.signUp({
+    email: $("email").value.trim(),
+    password: $("password").value,
+    options: { data: { full_name: $("name").value.trim() } }
+  });
+  if (error) return authMsg(error.message, true);
+  if (!data.session) return authMsg("Check your email to confirm, then log in.");
+  start(data.session.user);
+}
+
+async function logIn(){
+  authMsg("Logging in...");
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: $("email").value.trim(),
+    password: $("password").value
+  });
+  if (error) return authMsg(error.message, true);
+  start(data.user);
+}
+
+async function logOut(){ await sb.auth.signOut(); location.reload(); }
+
+function start(u){
+  user = u;
+  const name = (u.user_metadata && u.user_metadata.full_name) || u.email.split("@")[0];
+  $("auth").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("hello").textContent = "Welcome, " + name;
+  $("pName").textContent = name;
+  $("pEmail").textContent = u.email;
+  show("home");
+}
+
+function show(tab){
+  ["home","music","profile"].forEach(t=>{
+    $("tab-"+t).classList.toggle("hidden", t!==tab);
+    $("n-"+t).classList.toggle("on", t===tab);
+  });
+  if (tab==="music") loadSongs();
+}
+
+async function loadSongs(){
+  const box = $("songs");
+  box.innerHTML = '<p class="msg">Loading songs...</p>';
+  const { data, error } = await sb.from(SONGS_TABLE).select("*, profiles(*)").order("created_at",{ascending:false});
+  if (error){ box.innerHTML = '<p class="msg err">Could not load songs: '+esc(error.message)+'</p>'; return; }
+  if (!data.length){ box.innerHTML = '<p class="msg">No songs yet. Upload the first one.</p>'; return; }
+  box.innerHTML = "";
+  for (const s of data){
+    const url = s.audio_url;
+    const pr = s.profiles || {};
+    const artist = pr.display_name || pr.username || pr.full_name || pr.name || "Unknown artist";
+    const div = document.createElement("div");
+    div.className = "card";
+    div.innerHTML =
+      '<div class="row"><div><div class="song-title">'+esc(s.title||"Untitled")+'</div>'+
+      '<div class="song-meta">'+esc(artist)+'</div></div>'+
+      '<div class="song-meta" id="pc-'+s.id+'">'+(s.play_count||0)+' plays</div></div>'+
+      '<audio controls preload="none" src="'+url+'"></audio>';
+    div.querySelector("audio").addEventListener("play", ()=>countPlay(s));
+    box.appendChild(div);
+  }
+}
+
+const counted = new Set();
+async function countPlay(s){
+  if (counted.has(s.id)) return;
+  counted.add(s.id);
+  const { error } = await sb.from("plays").insert({ song_id: s.id, listener_id: user.id });
+  if (!error){
+    const el = $("pc-"+s.id);
+    const n = parseInt(el.textContent) || 0;
+    el.textContent = (n+1)+" plays";
+  }
+}
+
+async function uploadSong(){
+  const m = $("upMsg");
+  const title = $("songTitle").value.trim();
+  const file = $("songFile").files[0];
+  if (!title || !file){ m.textContent="Add a title and choose an audio file."; m.className="msg err"; return; }
+  m.textContent="Uploading..."; m.className="msg";
+  const path = user.id + "/" + Date.now() + "-" + file.name.replace(/[^\w.\-]/g,"_");
+  const up = await sb.storage.from(SONGS_BUCKET).upload(path, file);
+  if (up.error){ m.textContent="Upload failed: "+up.error.message; m.className="msg err"; return; }
+  const pub = sb.storage.from(SONGS_BUCKET).getPublicUrl(path).data.publicUrl;
+  const ins = await sb.from(SONGS_TABLE).insert({ title, audio_url: pub, artist_id: user.id });
+  if (ins.error){ m.textContent="Saved file but not the song entry: "+ins.error.message; m.className="msg err"; return; }
+  m.textContent="Uploaded."; $("songTitle").value=""; $("songFile").value="";
+  loadSongs();
+}
+
+function esc(t){ return String(t).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+sb.auth.getSession().then(({data})=>{ if (data.session) start(data.session.user); });
+</script>
+</body>
+  </html>
