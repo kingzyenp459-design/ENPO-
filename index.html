@@ -1,281 +1,54 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1a1740">
-<title>ENPO</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<style>
-  :root{
-    --ink:#1a1740;
-    --paper:#f5f4fb;
-    --white:#ffffff;
-    --line:#dcd9ee;
-    --muted:#6a6788;
-    --blue:#2f3cff;
-    --danger:#b3261e;
-    --display:'Bricolage Grotesque','DM Sans',system-ui,sans-serif;
-    --body:'DM Sans',system-ui,sans-serif;
-  }
-  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%}
-  body{font-family:var(--body);background:var(--paper);color:var(--ink);font-size:16px;line-height:1.45}
-  button,input,textarea{font:inherit;color:inherit}
-  .hidden{display:none !important}
+create table public.songs (
+  id uuid primary key default gen_random_uuid(),
+  artist_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null,
+  audio_url text not null,
+  cover_url text,
+  play_count bigint not null default 0,
+  created_at timestamptz default now()
+);
 
-  /* ---------- Auth ---------- */
-  .auth{min-height:100%;display:flex;flex-direction:column;background:var(--ink);color:var(--white)}
-  .auth-top{padding:calc(env(safe-area-inset-top) + 56px) 28px 28px}
-  .logo{font-family:var(--display);font-weight:800;font-size:64px;letter-spacing:-2px;line-height:1}
-  .tagline{margin-top:10px;font-size:18px;opacity:.8;max-width:16em}
-  .auth-card{flex:1;background:var(--paper);color:var(--ink);border-radius:28px 28px 0 0;padding:28px 24px calc(env(safe-area-inset-bottom) + 32px)}
-  .auth-card h2{font-family:var(--display);font-size:26px;font-weight:800;margin-bottom:18px}
-  .field{display:block;margin-bottom:14px}
-  .field span{display:block;font-size:14px;font-weight:700;margin-bottom:6px}
-  .field input,.field textarea{width:100%;padding:14px;border:1.5px solid var(--line);border-radius:12px;background:var(--white);outline:none}
-  .field input:focus,.field textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(47,60,255,.15)}
-  .field textarea{resize:none;min-height:88px}
-  .btn{width:100%;padding:15px;border:0;border-radius:12px;background:var(--blue);color:var(--white);font-weight:700;font-size:16px;cursor:pointer}
-  .btn:disabled{opacity:.6}
-  .btn:focus-visible,.link:focus-visible,.tile:focus-visible,.tab:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-  .btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
-  .link{display:block;margin:16px auto 0;background:none;border:0;color:var(--blue);font-weight:700;cursor:pointer}
-  .error{color:var(--danger);font-size:14px;margin-bottom:12px;min-height:0}
+create table public.plays (
+  id uuid primary key default gen_random_uuid(),
+  song_id uuid not null references public.songs(id) on delete cascade,
+  listener_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz default now()
+);
 
-  /* ---------- App shell ---------- */
-  .app{min-height:100%;display:flex;flex-direction:column}
-  .topbar{padding:calc(env(safe-area-inset-top) + 18px) 20px 10px;display:flex;align-items:baseline;justify-content:space-between}
-  .topbar .logo{font-size:30px;letter-spacing:-1px}
-  .topbar small{color:var(--muted)}
-  main{flex:1;padding:6px 16px 110px}
-  .hello{font-family:var(--display);font-weight:800;font-size:28px;letter-spacing:-.5px;margin:10px 4px 4px}
-  .sub{color:var(--muted);margin:0 4px 18px}
+alter table public.songs enable row level security;
+alter table public.plays enable row level security;
 
-  /* ---------- Pillars ---------- */
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .tile{border:0;text-align:left;border-radius:20px;padding:16px;min-height:132px;display:flex;flex-direction:column;justify-content:space-between;color:var(--white);cursor:pointer}
-  .tile b{font-family:var(--display);font-size:22px;letter-spacing:-.4px;line-height:1.1}
-  .tile span{font-size:13px;opacity:.9}
-  .tile.wide{grid-column:span 2;min-height:150px}
-  .t-music{background:#2f3cff}
-  .t-social{background:#e0245e}
-  .t-chat{background:#0b8f7a}
-  .t-market{background:#f08a00}
-  .t-money{background:#1c7c3a}
-  .t-jobs{background:#6b3fd6}
-  .t-community{background:#c2410c}
-  .t-ai{background:#1a1740;border:1.5px solid #4a478a}
+grant select on public.songs to anon, authenticated;
+grant insert, delete on public.songs to authenticated;
 
-  /* ---------- Profile ---------- */
-  .card{background:var(--white);border:1.5px solid var(--line);border-radius:20px;padding:20px}
-  .avatar{width:72px;height:72px;border-radius:50%;background:var(--blue);color:var(--white);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:30px;margin-bottom:14px}
-  .ok{color:#1c7c3a;font-size:14px;margin-bottom:12px}
+create policy "Songs are public" on public.songs for select using (true);
+create policy "Artists add own songs" on public.songs for insert to authenticated with check (auth.uid() = artist_id);
+create policy "Artists delete own songs" on public.songs for delete to authenticated using (auth.uid() = artist_id);
 
-  /* ---------- Bottom tabs ---------- */
-  nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--white);border-top:1.5px solid var(--line);padding:6px 12px calc(env(safe-area-inset-bottom) + 6px)}
-  .tab{flex:1;background:none;border:0;padding:10px;font-weight:700;color:var(--muted);border-radius:12px;cursor:pointer}
-  .tab[aria-selected="true"]{color:var(--blue)}
+create function public.record_play(p_song_id uuid)
+returns void
+language plpgsql
+security definer set search_path = ''
+as $$
+declare v_artist uuid;
+begin
+  if auth.uid() is null then return; end if;
+  select artist_id into v_artist from public.songs where id = p_song_id;
+  if v_artist is null or v_artist = auth.uid() then return; end if;
+  if exists (select 1 from public.plays where song_id = p_song_id and listener_id = auth.uid() and created_at > now() - interval '30 minutes') then return; end if;
+  insert into public.plays (song_id, listener_id) values (p_song_id, auth.uid());
+  update public.songs set play_count = play_count + 1 where id = p_song_id;
+end;
+$$;
 
-  .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--white);padding:12px 18px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
-  .toast.show{opacity:1}
-  @media (prefers-reduced-motion:reduce){.toast{transition:none}}
-</style>
-</head>
-<body>
+revoke execute on function public.record_play(uuid) from public, anon;
+grant execute on function public.record_play(uuid) to authenticated;
 
-<!-- ============ AUTH ============ -->
-<section id="auth" class="auth hidden">
-  <div class="auth-top">
-    <div class="logo">ENPO</div>
-    <p class="tagline">One World. One Platform.</p>
-  </div>
-  <div class="auth-card">
-    <h2 id="authTitle">Log in</h2>
-    <p id="authError" class="error" role="alert"></p>
-    <label class="field hidden" id="nameField"><span>Your name</span><input id="name" autocomplete="name"></label>
-    <label class="field"><span>Email</span><input id="email" type="email" autocomplete="email" inputmode="email"></label>
-    <label class="field"><span>Password</span><input id="password" type="password" autocomplete="current-password"></label>
-    <button class="btn" id="authBtn">Log in</button>
-    <button class="link" id="authSwitch">Create an account</button>
-  </div>
-</section>
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('music', 'music', true, 31457280, array['audio/mpeg','audio/mp3','audio/mp4','audio/x-m4a','audio/m4a','audio/aac','audio/wav','audio/x-wav','audio/ogg','audio/webm','audio/flac','image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
 
-<!-- ============ APP ============ -->
-<section id="app" class="app hidden">
-  <header class="topbar">
-    <div class="logo">ENPO</div>
-    <small>One World. One Platform.</small>
-  </header>
-
-  <main>
-    <!-- Home -->
-    <div id="viewHome">
-      <h1 class="hello" id="hello">Welcome</h1>
-      <p class="sub">Everything in one place. Pick where to start.</p>
-      <div class="grid">
-        <button class="tile wide t-music" data-name="Music"><b>Music</b><span>Stream songs. Artists get paid for every play.</span></button>
-        <button class="tile t-social" data-name="Social"><b>Social</b><span>Videos, posts, people</span></button>
-        <button class="tile t-chat" data-name="Chat"><b>Chat</b><span>Messages and calls</span></button>
-        <button class="tile t-market" data-name="Marketplace"><b>Marketplace</b><span>Buy and sell worldwide</span></button>
-        <button class="tile t-money" data-name="Money"><b>Money</b><span>Earn from your content</span></button>
-        <button class="tile t-jobs" data-name="Opportunities"><b>Opportunities</b><span>Jobs, business, partners</span></button>
-        <button class="tile t-community" data-name="Community"><b>Community</b><span>Groups and friends</span></button>
-        <button class="tile wide t-ai" data-name="AI Assistant"><b>AI Assistant</b><span>Ask anything. Get help with everyday problems.</span></button>
-      </div>
-    </div>
-
-    <!-- Profile -->
-    <div id="viewProfile" class="hidden">
-      <h1 class="hello">Your profile</h1>
-      <p class="sub">This is what other people see.</p>
-      <div class="card">
-        <div class="avatar" id="avatar">E</div>
-        <p id="profError" class="error" role="alert"></p>
-        <p id="profOk" class="ok hidden">Profile saved.</p>
-        <label class="field"><span>Name</span><input id="pName"></label>
-        <label class="field"><span>Username</span><input id="pUser" autocapitalize="none" autocomplete="off" placeholder="for example: ada_music"></label>
-        <label class="field"><span>Country</span><input id="pCountry"></label>
-        <label class="field"><span>Bio</span><textarea id="pBio" maxlength="200"></textarea></label>
-        <button class="btn" id="saveProfile">Save profile</button>
-        <button class="btn ghost" id="logout" style="margin-top:12px">Log out</button>
-      </div>
-    </div>
-  </main>
-
-  <nav role="tablist">
-    <button class="tab" role="tab" id="tabHome" aria-selected="true">Home</button>
-    <button class="tab" role="tab" id="tabProfile" aria-selected="false">Profile</button>
-  </nav>
-</section>
-
-<div class="toast" id="toast" role="status"></div>
-
-<script>
-  const SUPABASE_URL = 'https://ezwlysqtxcfhlbkgpwdt.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_uE5u40xYWVMDa7Km8WlVcA_kLAEYAxO';
-  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-  const $ = (id) => document.getElementById(id);
-  let loginMode = true;
-  let me = null;
-
-  function toast(msg){
-    const t = $('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => t.classList.remove('show'), 2200);
-  }
-
-  /* ---------- Auth ---------- */
-  function setMode(login){
-    loginMode = login;
-    $('authTitle').textContent = login ? 'Log in' : 'Create your account';
-    $('authBtn').textContent = login ? 'Log in' : 'Sign up';
-    $('authSwitch').textContent = login ? 'Create an account' : 'I already have an account';
-    $('nameField').classList.toggle('hidden', login);
-    $('password').autocomplete = login ? 'current-password' : 'new-password';
-    $('authError').textContent = '';
-  }
-  $('authSwitch').onclick = () => setMode(!loginMode);
-
-  $('authBtn').onclick = async () => {
-    const email = $('email').value.trim();
-    const password = $('password').value;
-    const name = $('name').value.trim();
-    $('authError').textContent = '';
-    if (!email || !password) { $('authError').textContent = 'Enter your email and password.'; return; }
-    if (!loginMode && !name) { $('authError').textContent = 'Enter your name.'; return; }
-    if (!loginMode && password.length < 6) { $('authError').textContent = 'Password must be at least 6 characters.'; return; }
-    $('authBtn').disabled = true;
-    const { error } = loginMode
-      ? await db.auth.signInWithPassword({ email, password })
-      : await db.auth.signUp({ email, password, options: { data: { display_name: name } } });
-    $('authBtn').disabled = false;
-    if (error) { $('authError').textContent = error.message; return; }
-    if (!loginMode) {
-      const { data } = await db.auth.getSession();
-      if (!data.session) { toast('Check your email to confirm your account, then log in.'); setMode(true); }
-    }
-  };
-
-  $('logout').onclick = () => db.auth.signOut();
-
-  /* ---------- Views ---------- */
-  function show(view){
-    const home = view === 'home';
-    $('viewHome').classList.toggle('hidden', !home);
-    $('viewProfile').classList.toggle('hidden', home);
-    $('tabHome').setAttribute('aria-selected', home);
-    $('tabProfile').setAttribute('aria-selected', !home);
-    if (!home) loadProfile();
-  }
-  $('tabHome').onclick = () => show('home');
-  $('tabProfile').onclick = () => show('profile');
-
-  document.querySelectorAll('.tile').forEach((t) => {
-    t.onclick = () => toast(t.dataset.name + ' is coming soon.');
-  });
-
-  /* ---------- Profile ---------- */
-  async function loadProfile(){
-    if (!me) return;
-    $('profError').textContent = '';
-    $('profOk').classList.add('hidden');
-    const { data, error } = await db.from('profiles').select('*').eq('id', me.id).maybeSingle();
-    if (error) { $('profError').textContent = error.message; return; }
-    const p = data || {};
-    $('pName').value = p.display_name || '';
-    $('pUser').value = p.username || '';
-    $('pCountry').value = p.country || '';
-    $('pBio').value = p.bio || '';
-    $('avatar').textContent = ((p.display_name || me.email || 'E')[0] || 'E').toUpperCase();
-  }
-
-  $('saveProfile').onclick = async () => {
-    $('profError').textContent = '';
-    $('profOk').classList.add('hidden');
-    const username = $('pUser').value.trim().toLowerCase().replace(/\s+/g, '_');
-    const row = {
-      id: me.id,
-      display_name: $('pName').value.trim() || null,
-      username: username || null,
-      country: $('pCountry').value.trim() || null,
-      bio: $('pBio').value.trim() || null
-    };
-    $('saveProfile').disabled = true;
-    const { error } = await db.from('profiles').upsert(row);
-    $('saveProfile').disabled = false;
-    if (error) {
-      $('profError').textContent = error.code === '23505'
-        ? 'That username is taken. Try another one.'
-        : error.message;
-      return;
-    }
-    $('pUser').value = username;
-    $('profOk').classList.remove('hidden');
-    $('hello').textContent = 'Welcome, ' + (row.display_name || 'friend');
-    $('avatar').textContent = ((row.display_name || 'E')[0]).toUpperCase();
-  };
-
-  /* ---------- Session ---------- */
-  async function render(session){
-    me = session ? session.user : null;
-    $('auth').classList.toggle('hidden', !!me);
-    $('app').classList.toggle('hidden', !me);
-    if (me) {
-      const n = (me.user_metadata && me.user_metadata.display_name) || '';
-      $('hello').textContent = 'Welcome' + (n ? ', ' + n : '');
-      show('home');
-    }
-  }
-  db.auth.onAuthStateChange((_e, session) => render(session));
-  db.auth.getSession().then(({ data }) => render(data.session));
-  setMode(true);
-</script>
-</body>
-</html>
+create policy "Artists upload to own folder" on storage.objects for insert to authenticated
+  with check (bucket_id = 'music' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "Artists delete own files" on storage.objects for delete to authenticated
+  using (bucket_id = 'music' and (storage.foldername(name))[1] = auth.uid()::text);
